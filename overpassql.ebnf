@@ -97,8 +97,8 @@ result_block_stmt  ::= foreach_stmt
 /* ----------------------------------------------------------------------- */
 
 /* The implementation rejects a query statement that has no filter, unless a
-   valid bbox setting applies. A tag filter with an empty value does not count
-   as a filter. */
+   valid bbox setting applies. A tag filter with "=" or "!=" and an empty value
+   does not count as a filter. */
 query_stmt     ::= typed_query ( "->" set_ref )?
 
 typed_query    ::= "node" ( element_filter | member_filter
@@ -159,11 +159,6 @@ around_line_filter  ::= "(" "around" ":" unsigned_number
 
 polygon_filter ::= "(" "poly" ":" poly_string ")"
 
-poly_string    ::= '"' poly_vertex poly_vertex poly_vertex poly_vertex* '"'
-                 | "'" poly_vertex poly_vertex poly_vertex poly_vertex* "'"
-
-poly_vertex    ::= number number
-
 newer_filter   ::= "(" "newer" ":" datetime_literal ")"
 
 changed_filter ::= "(" "changed" ":" datetime_literal
@@ -189,16 +184,13 @@ relation_parent_filter ::= "(" ( "bn" | "bw" | "br" ) set_ref?
 
 mixed_parent_filter    ::= "(" "bn" set_ref? ")"
 
-position_list          ::= '"' ( way_position ( "," way_position )* )? '"'
-                         | "'" ( way_position ( "," way_position )* )? "'"
-
 arrow_recurse_filter   ::= "(" ( "<" | "<<" | ">" | ">>" ) ")"
 
 way_count_filter ::= "(" "way_cnt" set_ref? ":" int_range ")"
 
 way_link_filter  ::= "(" "way_link" set_ref? ":" int_range ")"
 
-int_range      ::= integer ( "-" integer? )?
+int_range      ::= positive_integer ( "-" positive_integer? )?
 
 set_filter     ::= "." set_name
 
@@ -223,7 +215,7 @@ for_stmt       ::= "for" set_ref? ( "->" set_ref )?
 complete_stmt  ::= "complete" complete_head block_body
                  | "complete" "{" statement* "}"
 
-complete_head  ::= "(" integer ")" complete_sets?
+complete_head  ::= "(" positive_integer ")" complete_sets?
                  | complete_sets
 
 complete_sets  ::= set_ref ( "->" set_ref )?
@@ -265,8 +257,8 @@ is_in_stmt     ::= set_ref? "is_in"
                    ( "(" number "," number ")" )?
                    ( "->" set_ref )?
 
-timeline_stmt  ::= "timeline" "(" timeline_type "," integer
-                   ( "," integer )? ")" ( "->" set_ref )?
+timeline_stmt  ::= "timeline" "(" timeline_type "," positive_integer
+                   ( "," positive_integer )? ")" ( "->" set_ref )?
 
 timeline_type  ::= "node" | "way" | "relation"
 
@@ -417,7 +409,7 @@ derived_type_cont  ::= [A-Za-z0-9_]
 tag_key        ::= nonempty_string_literal
                  | unquoted_key
 
-key_regex      ::= string_literal
+key_regex      ::= nonempty_string_literal
                  | unquoted_key
 
 nonempty_string_literal ::= '"' dquote_char+ '"'
@@ -470,6 +462,23 @@ unsigned_number ::= digit+ ( "." digit* )? ( "e" ( "+" | "-" )? digit+ )?
                   | "." digit+ ( "e" ( "+" | "-" )? digit+ )?
 
 digit          ::= [0-9]
+
+string_space   ::= [#x20#x9#xA#xD]+
+
+poly_string    ::= '"' poly_body '"'
+                 | "'" poly_body "'"
+
+poly_body      ::= string_space? poly_vertex string_space poly_vertex
+                   string_space poly_vertex ( string_space poly_vertex )*
+
+poly_vertex    ::= number string_space number
+
+position_list  ::= '"' position_body '"'
+                 | "'" position_body "'"
+
+position_body  ::= ( string_space? way_position
+                     ( string_space? "," string_space? way_position )*
+                     string_space? )?
 
 datetime_literal ::= '"' date_digits "T" time_digits "Z" '"'
                    | "'" date_digits "T" time_digits "Z" "'"
