@@ -22,7 +22,7 @@ query    ::= ( ( '[' global_setting ']' )+ ';' )? statement*
 global_setting ::= "timeout" ":" positive_integer integer_suffix?
                  | "maxsize" ":" positive_integer integer_suffix?
                  | "out" ":" output_format
-                 | "bbox" ":" number "," number "," number "," number
+                 | "bbox" ":" latitude "," longitude "," latitude "," longitude
                  | "date" ":" datetime_literal
                  | "diff" ":" datetime_literal ( "," datetime_literal )?
                  | "adiff" ":" datetime_literal ( "," datetime_literal )?
@@ -34,12 +34,13 @@ output_format  ::= "xml"
                  | "popup" ( "(" popup_config ")" )*
 
 /* See: https://dev.overpass-api.de/output_formats.html */
-popup_config   ::= popup_title ";" ( popup_filter ";" )* ( tag_key ";" )?
+popup_config   ::= popup_title ";" ( popup_filter+ ";" )* ( tag_key ";" )?
 
 popup_filter   ::= "[" tag_key ( ( "=" | "!=" | "~" | "!~" ) tag_value )? "]"
+                 | "[" tag_key "!" "]"
 
 popup_title    ::= string_literal
-                 | unquoted_popup_title
+                 | word
 
 csv_spec       ::= csv_field ( "," csv_field )*
                    ( ";" boolean_literal ( ";" string_literal )? )?
@@ -47,12 +48,14 @@ csv_spec       ::= csv_field ( "," csv_field )*
 csv_field            ::= "::" unquoted_csv_builtin
                        | "::" quoted_csv_builtin
                        | tag_key
+                       | '""' | "''"
 
 unquoted_csv_builtin ::= "id" | "type" | "otype" | "lat" | "lon"
                        | "version" | "timestamp" | "changeset"
                        | "uid" | "user" | "count"
 
 quoted_csv_builtin   ::= '"' csv_builtin_name '"'
+                       | "'" csv_builtin_name "'"
 
 csv_builtin_name     ::= unquoted_csv_builtin
                        | "count:nodes" | "count:ways"
@@ -135,6 +138,7 @@ filter         ::= tag_filter
                  | pivot_filter
                  | if_filter
 
+/* The implementation refuses an invalid regular expression. */
 tag_filter     ::= "[" tag_key "]"
                  | "[" "!" tag_key "]"
                  | "[" tag_key "=" tag_value "]"
@@ -143,19 +147,23 @@ tag_filter     ::= "[" tag_key "]"
                  | "[" tag_key "!~" tag_value ( "," "i" )? "]"
                  | "[" "~" key_regex "~" tag_value ( "," "i" )? "]"
 
-bbox_filter    ::= "(" number "," number "," number "," number ")"
+bbox_filter    ::= bbox
+
+/* The implementation refuses a south latitude greater than the north
+   latitude. */
+bbox           ::= "(" latitude "," longitude "," latitude "," longitude ")"
 
 id_filter      ::= "(" positive_integer ")"
                  | "(" "id" ":" positive_integer ( "," positive_integer )* ")"
 
 around_set_filter   ::= "(" "around" set_ref? ":" unsigned_number ")"
 
-around_point_filter ::= "(" "around" ":" unsigned_number "," number "," number ")"
+around_point_filter ::= "(" "around" ":" unsigned_number "," latitude "," longitude ")"
 
 around_line_filter  ::= "(" "around" ":" unsigned_number
-                         "," number "," number
-                         "," number "," number
-                         ( "," number "," number )* ")"
+                         "," latitude "," longitude
+                         "," latitude "," longitude
+                         ( "," latitude "," longitude )* ")"
 
 polygon_filter ::= "(" "poly" ":" poly_string ")"
 
@@ -164,23 +172,26 @@ newer_filter   ::= "(" "newer" ":" datetime_literal ")"
 changed_filter ::= "(" "changed" ":" datetime_literal
                    ( "," datetime_literal )? ")"
 
-user_filter    ::= "(" "user" ":" string_literal ( "," string_literal )* ")"
+user_filter    ::= "(" "user" ":" user_name ( "," user_name )* ")"
                  | "(" "uid" ":" positive_integer ( "," positive_integer )* ")"
-                 | "(" "user_touched" ":" string_literal ( "," string_literal )* ")"
+                 | "(" "user_touched" ":" user_name ( "," user_name )* ")"
                  | "(" "uid_touched" ":" positive_integer ( "," positive_integer )* ")"
 
 area_set_filter ::= "(" "area" set_ref? ")"
 
 area_id_filter  ::= "(" "area" ":" positive_integer ")"
 
-member_filter          ::= "(" "r" set_ref? ( ":" string_literal )? ")"
+member_filter          ::= "(" "r" set_ref? ( ":" role )? ")"
 
-way_recurse_filter     ::= "(" "w" set_ref? ( ":" way_position ( "," way_position )* )? ")"
+way_recurse_filter     ::= "(" "w" set_ref? ( ":" way_positions )? ")"
 
-way_parent_filter      ::= "(" "bn" set_ref? ( ":" position_list )? ")"
+way_parent_filter      ::= "(" "bn" set_ref? ( ":" way_positions )? ")"
+
+way_positions          ::= way_position ( "," way_position )*
+                         | position_list
 
 relation_parent_filter ::= "(" ( "bn" | "bw" | "br" ) set_ref?
-                           ( ":" string_literal )? ")"
+                           ( ":" role )? ")"
 
 mixed_parent_filter    ::= "(" "bn" set_ref? ")"
 
@@ -190,6 +201,7 @@ way_count_filter ::= "(" "way_cnt" set_ref? ":" int_range ")"
 
 way_link_filter  ::= "(" "way_link" set_ref? ":" int_range ")"
 
+/* The implementation refuses an upper bound less than the lower bound. */
 int_range      ::= positive_integer ( "-" positive_integer? )?
 
 set_filter     ::= "." set_name
@@ -209,7 +221,7 @@ foreach_stmt   ::= "foreach" set_ref? ( "->" set_ref )?
                    block_body
 
 for_stmt       ::= "for" set_ref? ( "->" set_ref )?
-                   "(" evaluator ")"
+                   "(" ( evaluator | "keys" "(" ")" ) ")"
                    block_body
 
 complete_stmt  ::= "complete" complete_head block_body
@@ -239,11 +251,12 @@ difference_stmt ::= "(" result_stmt "-" result_stmt ")" ( "->" set_ref )?
 
 item_stmt      ::= set_ref ( "->" set_ref )?
 
-/* out_token may appear in any order; integer and bbox_filter at most
-   once each */
+/* Each kind of out_token may appear at most once. The kinds are a mode
+   ("ids", "skel", "body", "tags", "meta", "count"), a geometry ("geom", "bb",
+   "center"), "noids", an order ("asc", "qt"), an integer and a bbox. */
 out_stmt       ::= set_ref? "out" out_token*
 
-out_token      ::= out_option | integer | bbox_filter
+out_token      ::= out_option | integer | bbox
 
 out_option     ::= "ids" | "skel" | "body" | "tags" | "meta" | "count"
                  | "geom" | "bb" | "center"
@@ -254,17 +267,20 @@ recurse_stmt   ::= set_ref? ( "<" | "<<" | ">" | ">>" )
                    ( "->" set_ref )?
 
 is_in_stmt     ::= set_ref? "is_in"
-                   ( "(" number "," number ")" )?
+                   ( "(" latitude "," longitude ")" )?
                    ( "->" set_ref )?
 
 timeline_stmt  ::= "timeline" "(" timeline_type "," positive_integer
                    ( "," positive_integer )? ")" ( "->" set_ref )?
 
-timeline_type  ::= "node" | "way" | "relation"
+timeline_type  ::= "node" | "way" | "rel" | "relation"
 
-local_stmt     ::= set_ref? "local" ( "l" | "ll" | "llb" )?
+local_stmt     ::= set_ref? "local" ( "l" | "ll" | "llb" )? bbox?
                    ( "->" set_ref )?
 
+/* In a convert or make statement, the implementation refuses a key that is
+   set or removed twice. It also refuses more than one "::id", "::geom" or
+   generic assignment. */
 convert_stmt   ::= set_ref? "convert" derived_type
                    ( convert_tag_assignment ( "," convert_tag_assignment )* )?
                    ( "->" set_ref )?
@@ -274,16 +290,13 @@ make_stmt      ::= "make" derived_type
                    ( "->" set_ref )?
 
 convert_tag_assignment ::= make_tag_assignment
-                         | set_name generic_tag_expr "=" generic_tag_expr
-                         | generic_tag_expr "=" ( generic_tag_expr | evaluator )
+                         | "::" "=" evaluator
 
 make_tag_assignment ::= "!" tag_key
                       | "::id" "=" evaluator
-                      | "::geom" "=" evaluator
-                      | set_name generic_tag_expr "=" evaluator
+                      | "::geom" "=" geometry_evaluator
+                      | set_name "::" "=" evaluator
                       | tag_key "=" evaluator
-
-generic_tag_expr ::= "::"
 
 map_to_area_stmt ::= set_ref? "map_to_area" ( "->" set_ref )?
 
@@ -297,16 +310,23 @@ compare_block_stmt ::= compare_stmt block_body
 /* EVALUATORS                                                              */
 /* ----------------------------------------------------------------------- */
 
+/* An evaluator in a make, if or retro statement has no element. There the
+   implementation refuses the functions that read one: id, type, lat, lon,
+   length, is_closed, version, timestamp, changeset, uid, user, count_tags,
+   count_members, count_distinct_members, count_by_role,
+   count_distinct_by_role, is_tag, t[], geom, per_member and per_vertex. The
+   argument of u, min, max, sum, set or gcat always has an element. */
 evaluator      ::= ternary_expr
 
 ternary_expr   ::= or_expr ( "?" or_expr ":" or_expr )*
 
 or_expr        ::= and_expr ( "||" and_expr )*
 
-and_expr       ::= compare_expr ( "&&" compare_expr )*
+and_expr       ::= equality_expr ( "&&" equality_expr )*
 
-compare_expr   ::= add_expr
-                   ( ( "==" | "!=" | "<" | "<=" | ">" | ">=" ) add_expr )?
+equality_expr  ::= relational_expr ( ( "==" | "!=" ) relational_expr )*
+
+relational_expr ::= add_expr ( ( "<" | "<=" | ">" | ">=" ) add_expr )*
 
 add_expr       ::= mul_expr ( ( "+" | "-" ) mul_expr )*
 
@@ -325,29 +345,22 @@ primary_expr   ::= "(" evaluator ")"
                  | "id" "(" ")"
                  | "type" "(" ")"
                  | "t" "[" evaluator "]"
+                 | "::"  /* empty string outside a tag assignment */
                  | "is_tag" "(" tag_key ")"
-                 | "keys" "(" ")"
                  | "version" "(" ")"
                  | "timestamp" "(" ")"
                  | "changeset" "(" ")"
                  | "uid" "(" ")"
                  | "user" "(" ")"
                  | "count_tags" "(" ")"
-                 | "count_members" "(" ")"
-                 | "count_distinct_members" "(" ")"
-                 | "count_by_role" "(" role ")"
-                 | "count_distinct_by_role" "(" role ")"
+                 | "count_members" "(" member_type? ")"
+                 | "count_distinct_members" "(" member_type? ")"
+                 | "count_by_role" "(" role ( "," member_type )? ")"
+                 | "count_distinct_by_role" "(" role ( "," member_type )? ")"
                  | "is_closed" "(" ")"
                  | "lat" "(" ")"
                  | "lon" "(" ")"
-                 | "geom" "(" ")"
                  | "length" "(" ")"
-                 | "center" "(" evaluator ")"
-                 | "trace" "(" evaluator ")"
-                 | "hull" "(" evaluator ")"
-                 | "pt" "(" evaluator "," evaluator ")"
-                 | "lstr" "(" evaluator "," evaluator ( "," evaluator )* ")"
-                 | "poly" "(" evaluator "," evaluator ( "," evaluator )* ")"
                  | "per_member" "(" evaluator ")"
                  | "per_vertex" "(" evaluator ")"
                  | "pos" "(" ")"   /* only valid inside per_member or per_vertex */
@@ -366,14 +379,26 @@ primary_expr   ::= "(" evaluator ")"
                  | ( set_name "." )? "max" "(" evaluator ")"
                  | ( set_name "." )? "sum" "(" evaluator ")"
                  | ( set_name "." )? "set" "(" evaluator ")"
-                 | ( set_name "." )? "gcat" "(" evaluator ")"
                  | ( set_name "." )? "count" "(" count_type ")"
                  | "lrs_in" "(" evaluator "," evaluator ")"
                  | "lrs_isect" "(" evaluator "," evaluator ")"
                  | "lrs_union" "(" evaluator "," evaluator ")"
                  | "lrs_min" "(" evaluator ")"
                  | "lrs_max" "(" evaluator ")"
-                 | set_name "." property_name
+                 | set_name "." word
+
+geometry_evaluator ::= geometry_primary
+                     | ternary_expr "?" geometry_primary ":" geometry_primary
+
+geometry_primary   ::= "(" geometry_evaluator ")"
+                     | "geom" "(" ")"
+                     | "center" "(" geometry_evaluator ")"
+                     | "trace" "(" geometry_evaluator ")"
+                     | "hull" "(" geometry_evaluator ")"
+                     | "pt" "(" evaluator "," evaluator ")"
+                     | "lstr" "(" geometry_evaluator ( "," geometry_evaluator )* ")"
+                     | "poly" "(" geometry_evaluator ( "," geometry_evaluator )* ")"
+                     | ( set_name "." )? "gcat" "(" geometry_evaluator ")"
 
 /* ----------------------------------------------------------------------- */
 /* SET REFERENCES                                                          */
@@ -382,10 +407,12 @@ primary_expr   ::= "(" evaluator ")"
 set_ref        ::= "." set_name
 
 set_name       ::= "_"
-                 | set_id
+                 | word
 
 count_type     ::= "nodes" | "ways" | "relations" | "deriveds"
                  | "nwr" | "nw" | "wr" | "nr"
+
+member_type    ::= "nodes" | "ways" | "relations" | "rels"
 
 /* ----------------------------------------------------------------------- */
 /* LEXICAL TOKENS                                                          */
@@ -394,43 +421,35 @@ count_type     ::= "nodes" | "ways" | "relations" | "deriveds"
 /* Rules in this section are tokens. Ignored tokens cannot appear inside
    them. */
 
-set_id         ::= set_id_start set_id_cont*
-set_id_start   ::= [A-Za-z_]
-set_id_cont    ::= [A-Za-z0-9_]
-
-property_name  ::= property_start property_cont*
-property_start ::= [A-Za-z_]
-property_cont  ::= [A-Za-z0-9_]
+word           ::= word_start word_cont*
+word_start     ::= [A-Za-z_]
+word_cont      ::= [A-Za-z0-9_]
 
 derived_type      ::= derived_type_start derived_type_cont*
-derived_type_start ::= [A-Za-z]
+derived_type_start ::= [A-Za-z_]
 derived_type_cont  ::= [A-Za-z0-9_]
 
 tag_key        ::= nonempty_string_literal
-                 | unquoted_key
+                 | word
+                 | number
 
 key_regex      ::= nonempty_string_literal
-                 | unquoted_key
+                 | word
+                 | number
 
 nonempty_string_literal ::= '"' dquote_char+ '"'
                           | "'" squote_char+ "'"
 
-unquoted_key   ::= key_start key_cont*
-key_start      ::= [A-Za-z_]
-key_cont       ::= [A-Za-z0-9_]
-
 tag_value      ::= string_literal
-                 | unquoted_value
+                 | word
+                 | number
 
-unquoted_value ::= value_char+
-value_char     ::= [A-Za-z0-9_]
+user_name      ::= string_literal
+                 | word
 
 role           ::= string_literal
-                 | unquoted_role
-
-unquoted_role  ::= [A-Za-z_][A-Za-z0-9_]*
-
-unquoted_popup_title ::=[A-Za-z_][A-Za-z0-9_]*
+                 | word
+                 | number
 
 string_literal ::= dquoted_string
                  | squoted_string
@@ -456,10 +475,18 @@ way_position   ::= "-"? positive_integer
 
 number         ::= "-"? unsigned_number
 
-/* The implementation rejects or misreads a number that starts with "."
-   unless a "-" precedes it. It also rejects "+" after the exponent. */
-unsigned_number ::= digit+ ( "." digit* )? ( "e" ( "+" | "-" )? digit+ )?
-                  | "." digit+ ( "e" ( "+" | "-" )? digit+ )?
+/* The implementation refuses a latitude outside -90 to 90. */
+latitude       ::= number
+
+/* The implementation refuses a longitude outside -180 to 180. */
+longitude      ::= number
+
+/* The implementation refuses some numbers that this rule accepts. It refuses
+   "E". It refuses a leading "." in a bbox, and elsewhere unless a "-"
+   precedes it. It refuses "+" after the exponent in an evaluator and misreads
+   it in a bbox or around filter. */
+unsigned_number ::= digit+ ( "." digit* )? ( [eE] ( "+" | "-" )? digit+ )?
+                  | "." digit+ ( [eE] ( "+" | "-" )? digit+ )?
 
 digit          ::= [0-9]
 
@@ -471,7 +498,7 @@ poly_string    ::= '"' poly_body '"'
 poly_body      ::= string_space? poly_vertex string_space poly_vertex
                    string_space poly_vertex ( string_space poly_vertex )*
 
-poly_vertex    ::= number string_space number
+poly_vertex    ::= latitude string_space longitude
 
 position_list  ::= '"' position_body '"'
                  | "'" position_body "'"
