@@ -481,10 +481,12 @@ latitude       ::= number
 /* The implementation refuses a longitude outside -180 to 180. */
 longitude      ::= number
 
-/* The implementation refuses some numbers that this rule accepts. It refuses
-   "E". It refuses a leading "." in a bbox, and elsewhere unless a "-"
-   precedes it. It refuses "+" after the exponent in an evaluator and misreads
-   it in a bbox or around filter. */
+/* The implementation refuses or misreads some numbers that this rule accepts.
+   It refuses "E". In an evaluator it refuses a leading "." unless a "-"
+   precedes it. As the first bbox coordinate it refuses a leading "." or "-.".
+   Elsewhere in a bbox or around filter it reads a leading "." as 0. It refuses
+   "+" after the exponent in an evaluator and misreads it in a bbox or around
+   filter. */
 unsigned_number ::= digit+ ( "." digit* )? ( [eE] ( "+" | "-" )? digit+ )?
                   | "." digit+ ( [eE] ( "+" | "-" )? digit+ )?
 
