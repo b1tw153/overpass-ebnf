@@ -461,7 +461,7 @@ squoted_string ::= "'" squote_char* "'"
 squote_char    ::= [^'#x5C] | escape_seq
 
 escape_seq     ::= #x5C [^u]
-                 | #x5C "u" hex_digit ( hex_digit ( hex_digit hex_digit? )? )?
+                 | #x5C "u" hex_digit hex_digit hex_digit hex_digit
 
 hex_digit      ::= [0-9A-Fa-f]
 
