@@ -334,9 +334,13 @@ mul_expr       ::= unary_expr ( ( "*" | "/" ) unary_expr )*
 
 /* A minus sign that touches a digit is part of the number, so "-2.50" is a
    number and "- 2.50" is a negation. After an operand, "-2" is a binary minus
-   followed by the number 2. */
-unary_expr     ::= "-" "!"? primary_expr
-                 | "!" primary_expr
+   followed by the number 2.
+
+   The implementation rejects a "!" followed by another unary operator, as in
+   "!!a" or "!- a". It also rejects a minus followed by another unary minus,
+   as in "- -a". Parentheses avoid the error, as in "!(!a)". */
+unary_expr     ::= "-" unary_expr
+                 | "!" unary_expr
                  | primary_expr
 
 primary_expr   ::= "(" evaluator ")"
