@@ -310,12 +310,24 @@ compare_block_stmt ::= compare_stmt block_body
 /* EVALUATORS                                                              */
 /* ----------------------------------------------------------------------- */
 
-/* An evaluator in a make, if or retro statement has no element. There the
-   implementation refuses the functions that read one: id, type, lat, lon,
-   length, is_closed, version, timestamp, changeset, uid, user, count_tags,
-   count_members, count_distinct_members, count_by_role,
-   count_distinct_by_role, is_tag, t[], geom, per_member and per_vertex. The
-   argument of u, min, max, sum, set or gcat always has an element. */
+/* ELEMENT CONTEXT. Some evaluators run once for each element of a set. The
+   element they run for is the element in context. Element functions read
+   its properties, and the generic token "::" reads its tags.
+
+   These places have an element in context:
+   - the if filter, for the element being filtered
+   - for, for the element being grouped
+   - compare, for the element being compared
+   - the value of an assignment in convert, for the element being converted
+   - the argument of u, min, max, sum, set or gcat, for each element of the
+     set
+   Other places have none, such as make, the if statement and retro.
+
+   Outside an element context, the implementation refuses the element
+   functions: id, type, lat, lon, length, is_closed, version, timestamp,
+   changeset, uid, user, count_tags, count_members, count_distinct_members,
+   count_by_role, count_distinct_by_role, is_tag, t[], geom, per_member and
+   per_vertex. */
 evaluator      ::= ternary_expr
 
 ternary_expr   ::= or_expr ( "?" or_expr ":" or_expr )*
@@ -349,7 +361,7 @@ primary_expr   ::= "(" evaluator ")"
                  | "id" "(" ")"
                  | "type" "(" ")"
                  | "t" "[" evaluator "]"
-                 | "::"  /* empty string outside a tag assignment */
+                 | "::"
                  | "is_tag" "(" tag_key ")"
                  | "version" "(" ")"
                  | "timestamp" "(" ")"
